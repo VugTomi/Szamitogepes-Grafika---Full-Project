@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <title>Varázserdő</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: 'Arial', sans-serif; }
+    canvas { width: 100%; height: 100%; display: block; }
+
+    #info-panel, #controls-panel {
+      position: absolute;
+      color: white;
+      background: rgba(0, 0, 0, 0.5);
+      padding: 10px;
+      border-radius: 5px;
+      pointer-events: none;
+      display: block;
+    }
+
+    #info-panel { top: 10px; left: 10px; }
+    #controls-panel { top: 10px; right: 10px; text-align: right; }
+  </style>
+</head>
+<body>
+
+<div id="info-panel">
+  <strong>Hallgató Neve:</strong> Vugernicsek Tamás<br>
+  <strong>Neptun:</strong> LOGX8O<br>
+  <strong>Szak:</strong> Gazdaságinformatika<br>
+  <strong>Tárgy:</strong> 2025/26 Ősz - Számítógépes Grafika
+</div>
+
+<div id="controls-panel">
+  <strong>Irányítás:</strong><br>
+  Nyilak: Sötétített Unikornis mozgatása<br>
+  I: Információk ki/be<br>
+  N: Nappal / Éjszaka váltás<br>
+  L: Lámpák kapcsolása<br>
+  O: Fák ki/be kapcsolása<br>
+  Egér: Kamera forgatás
+</div>
+
+<script async src="./dist/es-module-shims.js"></script>
+<script type="importmap">
+  {
+      "imports": {
+          "three": "./js-r178/build/three.module.js",
+          "orbitcontrols": "./js-r178/examples/jsm/controls/OrbitControls.js",
+          "objloader": "./js-r178/examples/jsm/loaders/OBJLoader.js",
+          "mtlloader": "./js-r178/examples/jsm/loaders/MTLLoader.js"
+      }
+  }
+</script>
+
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'orbitcontrols';
+  import { OBJLoader } from "objloader";
+  import { MTLLoader } from "mtlloader";
+
+  // Globális változók
+  let scene, camera, renderer, controls;
+  let width, height, aspectRatio;
+
+  // Objektum tárolók
+  let treeGroups = []; // Fák csoportjai
+  let leaves = []; // Lombok a méretváltoztatáshoz
+  let rainbowMaterials = []; // Anyagok a szivárvány effekthez
+
+  // Fények
+  let ambientLight, sunLight, spotLight, pointLight;
+
+  // Állapotjelzők
+  let isDay = true; // Nappal/Éjszaka állapota
+  let lightsOn = true; // Lámpák állapota
+  let showInfo = true; // Információs panelek láthatósága
+  let t = 0; // Animációs idő
+
+  // Unikornishoz szükséges változók
+  let unicorns = [];
+  let baseUnicorn = null;
+
+
+  init();
+  animate();
+
+  function init() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    aspectRatio = width / height;
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(width, height);
+    renderer.setClearColor(0x87CEEB); // Alapértelmezett égbolt színe (kék)
+    renderer.shadowMap.enabled = true;
+
+    document.body.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+
+    camera = new THREE.PerspectiveCamera(75, aspectRatio, 0.1, 1000); // Kamera beállítása
+    camera.position.set(0, 25, 40);
+    camera.lookAt(0, 0, 0);
+
+    createLights();
+    createEnvironment();
+    createSceneObjects();
+
+
+    controls = new OrbitControls(camera, renderer.domElement); // Kamera irányítás
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+
+    window.addEventListener('resize', handleWindowResize, false);
+    window.addEventListener('keydown', handleKeyDown, false);
+
+
+    loadUnicorn();
+
+  }
+
+  // Tárgyak létrehozása és elhelyezése
+  function createSceneObjects() {
+    // Fák
+    createTreeAt(-15, -15);
+    createTreeAt(15, -15);
+    createTreeAt(-15, 15);
+    createTreeAt(15, 15);
+    createTreeAt(23, 0);
+    createTreeAt(-23, 0);
+    createTreeAt(0, -20);
+    createTreeAt(0, 20);
+
+    // Gombák
+    createMushroomAt(8, 8);
+    createMushroomAt(-8, 8);
+    createMushroomAt(8, -8);
+    createMushroomAt(-8, -8);
+    createMushroomAt(12, 0);
+    createMushroomAt(-12, 0);
+
+    // Bokrok
+    createBushAt(10, 10);
+    createBushAt(-10, -10);
+    createBushAt(2, -15);
+    createBushAt(-20, 5);
+    createBushAt(-23, 30);
+    createBushAt(23, 30);
+    createBushAt(-23, -30);
+    createBushAt(23, -30);
+
+
+  }
+
+  // Fák függvénye
+  function createTreeAt(x, z) {
+    const loader = new THREE.TextureLoader();
+    const trunkTexture = loader.load('./pluszDolgok/treeTrunkTexture.jpg');
+    trunkTexture.wrapS = THREE.RepeatWrapping;
+    trunkTexture.wrapT = THREE.RepeatWrapping;
+    trunkTexture.repeat.set(2, 1);
+
+    const trunkMat = new THREE.MeshLambertMaterial({
+      map: trunkTexture,
+      color: 0xffffff
+    });
+
+    const leafMat = new THREE.MeshPhongMaterial({
+      color: 0x228444,
+      shininess: 40
+    });
+
+    let treeGroup = new THREE.Object3D();
+    treeGroup.position.set(x, 0.1, z);
+
+    let cylGeo = new THREE.CylinderGeometry(1, 1.5, 6);
+    let trunk = new THREE.Mesh(cylGeo, trunkMat);
+    trunk.position.y = 3;
+    trunk.castShadow = true;
+    trunk.receiveShadow = true;
+    treeGroup.add(trunk);
+
+    let sphereGeo = new THREE.SphereGeometry(2, 16, 16);
+    let posList = [
+      {x: -1.5, y: 5, z: 1},
+      {x: 1, y: 5.5, z: -1.5},
+      {x: 1.5, y: 4.5, z: 1},
+      {x: 0, y: 7, z: 0}
+    ];
+
+    let maxY = -10; // A legmagasabb pont keresése a szivárványos levélhez
+    posList.forEach(pos => {
+      if (pos.y > maxY) {
+        maxY = pos.y;
+      }
+    })
+
+    posList.forEach(pos => {
+      let currentMaterial;
+
+      if (pos.y === maxY) { // A legfelső lombozat kapja a szivárvány anyagot
+        currentMaterial = new THREE.MeshPhongMaterial({color: 0xff0000, shininess: 60});
+        rainbowMaterials.push(currentMaterial);
+      } else {
+        currentMaterial = leafMat;
+      }
+
+      let leaf = new THREE.Mesh(sphereGeo, currentMaterial);
+      leaf.position.set(pos.x, pos.y, pos.z);
+      leaf.castShadow = true;
+      treeGroup.add(leaf);
+      leaves.push(leaf);
+    });
+
+    scene.add(treeGroup);
+    treeGroups.push(treeGroup);
+  }
+
+  // Gomba létrehozása (kalap, lemezek, tönk)
+  function createMushroomAt(x, z) {
+    const loader = new THREE.TextureLoader();
+    const capTexture = loader.load('./pluszDolgok/mergesSzamocaTextura.jpg');
+    capTexture.wrapS = THREE.RepeatWrapping;
+    capTexture.wrapT = THREE.RepeatWrapping;
+    capTexture.repeat.set(5, 2);
+
+    let capGeo = new THREE.SphereGeometry(3.5, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+    let gillGeo = new THREE.CircleGeometry(3.5, 32);
+    let stemGeo = new THREE.CylinderGeometry(0.8, 1.2, 6, 8);
+
+    let capMat = new THREE.MeshPhongMaterial({
+      color: 0xffffff,
+      map: capTexture,
+      side: THREE.FrontSide,
+      shininess: 10
+    });
+
+    let gillMat = new THREE.MeshLambertMaterial({
+      color: 0xffeeb0,
+      side: THREE.DoubleSide
+    });
+
+    let stemMat = new THREE.MeshLambertMaterial({color: 0xdddddd});
+
+    let mushroomGroup = new THREE.Group();
+
+    let stem = new THREE.Mesh(stemGeo, stemMat);
+    stem.position.y = 3.12;
+    stem.castShadow = true;
+    stem.receiveShadow = true;
+
+    let cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.y = 5.5;
+    cap.castShadow = true;
+    cap.receiveShadow = true;
+
+    let gills = new THREE.Mesh(gillGeo, gillMat);
+    gills.position.y = 5.5;
+    gills.rotation.x = Math.PI / 2;
+    gills.castShadow = true;
+    gills.receiveShadow = true;
+
+
+    mushroomGroup.add(stem);
+    mushroomGroup.add(cap);
+    mushroomGroup.add(gills);
+
+    mushroomGroup.position.set(x, 0, z);
+
+    let scale = 0.8 + Math.random() * 0.5; // Véletlenszerű méret
+    mushroomGroup.scale.set(scale, scale, scale);
+
+    mushroomGroup.rotation.z = (Math.random() - 0.5) * 0.2; // Véletlenszerű forgatás
+    mushroomGroup.rotation.x = (Math.random() - 0.5) * 0.2;
+    mushroomGroup.rotation.y = Math.random() * Math.PI;
+
+    scene.add(mushroomGroup);
+  }
+
+  // Bokor függvénye (két gömbből álló bokor)
+  function createBushAt(x, z) {
+    const geometry = new THREE.SphereGeometry(1, 8, 8);
+
+    const material = new THREE.MeshLambertMaterial({
+      color: 0x145A32
+    });
+
+    let bushGroup = new THREE.Group();
+    bushGroup.position.set(x, 0.5, z);
+
+
+    let mainSphere = new THREE.Mesh(geometry, material); // Fő gömb
+    mainSphere.scale.set(1.5, 0.8, 1.5);
+    mainSphere.position.set(0, 0.4, 0);
+    mainSphere.castShadow = true;
+    bushGroup.add(mainSphere);
+
+
+    let smallSphere = new THREE.Mesh(geometry, material); // Kisebb gömb
+    smallSphere.scale.set(0.7, 0.5, 0.7);
+    smallSphere.position.set(1, 0.2, 0);
+    smallSphere.castShadow = true;
+    bushGroup.add(smallSphere);
+
+    scene.add(bushGroup);
+  }
+
+  // Unikornist betöltő függvény (MTL és OBJ fájlból)
+  function loadUnicorn() {
+
+    const mtlLoader = new MTLLoader();
+    mtlLoader.load("./pluszDolgok/unicornisobj.mtl", (materials) => {
+      materials.preload();
+      const objLoader = new OBJLoader();
+      objLoader.setMaterials(materials);
+      objLoader.load(
+              "./pluszDolgok/unicornisobj.obj",
+              (obj) => {
+                baseUnicorn = obj;
+                // alaptulajdonságok
+                baseUnicorn.traverse((child) => {
+                  if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                    if (child.material) {
+                      child.material.needsUpdate = true;
+                    }
+                  }
+                });
+                createUnicorns();
+
+              },
+              undefined,
+              (err) => {}
+      );
+    });
+  }
+
+  // Az alapmodell másolásai és elhelyezései
+  function createUnicorns() {
+    if (!baseUnicorn) {
+      return;
+    }
+
+    // unikornisok pozíciói
+    const positions = [
+      { x: 5, y: 3, z: 5 },
+      { x: -15, y: 3, z: 10 },
+      { x: 20, y: 3, z: -18 },
+      { x: -5, y: 3, z: -35 },
+    ];
+
+    positions.forEach((pos, index) => {
+      let newUnicorn = baseUnicorn.clone();
+
+      // szín módosítás az első unikornison (sötétítés)
+      if (index === 0) {
+        newUnicorn.traverse((child) => {
+          if (child.isMesh) {
+            const darkMaterial = child.material.clone();
+            if (darkMaterial.color) {
+              darkMaterial.color.multiplyScalar(0.14);
+            }
+            child.material = darkMaterial;
+          }
+        });
+      }
+
+      // hely, méret, tekintetük
+      newUnicorn.position.set(pos.x, pos.y, pos.z);
+      newUnicorn.scale.set(0.5, 0.5, 0.5);
+      newUnicorn.rotation.y = Math.random() * Math.PI * 2;
+      scene.add(newUnicorn);
+      unicorns.push(newUnicorn);
+    });
+  }
+
+
+  // Talaj létrehozása
+  function createEnvironment() {
+    let groundGeometry = new THREE.PlaneGeometry(80, 80);
+    let groundMaterial = new THREE.MeshLambertMaterial({
+      color: 0x228B22,
+      side: THREE.DoubleSide
+    });
+    let groundMesh = new THREE.Mesh(groundGeometry, groundMaterial);
+    groundMesh.rotation.x = -Math.PI / 2; // Vízszintesre forgatás
+    groundMesh.receiveShadow = true;
+    scene.add(groundMesh);
+  }
+
+
+  // Fények beállítása
+  function createLights() {
+    ambientLight = new THREE.AmbientLight(0xffffff, 0.5); // Környezeti fény
+    scene.add(ambientLight);
+
+    sunLight = new THREE.DirectionalLight(0xffffff, 2); // Napfény
+    sunLight.position.set(0, 10, 0);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048; // Árnyék minőség
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.left = -40; // Árnyék kamera mérete
+    sunLight.shadow.camera.right = 40;
+    sunLight.shadow.camera.top = 40;
+    sunLight.shadow.camera.bottom = -40;
+    scene.add(sunLight);
+
+    spotLight = new THREE.SpotLight(0xffaa00, 0); // Reflektor (alapból 0 intenzitású)
+    spotLight.position.set(10, 20, 0);
+    spotLight.target.position.set(0, 0, 100);
+    spotLight.castShadow = true;
+    spotLight.angle = Math.PI / 4;
+    spotLight.penumbra = 0.5;
+    scene.add(spotLight);
+    scene.add(spotLight.target);
+
+    pointLight = new THREE.PointLight(0x0088ff, 0, 50); // Pontfény (alapból 0 intenzitású)
+    pointLight.position.set(0, 4, 0);
+    scene.add(pointLight);
+
+  }
+
+  // Fák láthatóságának váltása
+  function toggleTreesVisibility() {
+    const firstTree = treeGroups[0];
+    const newVisibility = !firstTree.visible;
+
+    treeGroups.forEach(group => {
+      group.visible = newVisibility;
+    });
+  }
+
+
+  // Billentyű lenyomás kezelése
+  function handleKeyDown(event) {
+    const controlledUnicorn = unicorns[0];
+
+    // Billentyűk az unikornis mozgatásához
+    if (controlledUnicorn) {
+      switch(event.key) {
+        case 'ArrowUp': controlledUnicorn.position.z -= 0.5; break;
+        case 'ArrowDown': controlledUnicorn.position.z += 0.5; break;
+        case 'ArrowLeft': controlledUnicorn.position.x -= 0.5; break;
+        case 'ArrowRight': controlledUnicorn.position.x += 0.5; break;
+      }
+    }
+
+    // Billentyűk a funkciókhoz
+    switch(event.key) {
+      case 'i': case 'I': toggleInfo(); break;
+      case 'n': case 'N': toggleDayNight(); break;
+      case 'l': case 'L': toggleLamp(); break;
+      case 'o': case 'O': toggleTreesVisibility(); break;
+    }
+  }
+
+  // Információs panelek láthatóságának váltása
+  function toggleInfo() {
+    showInfo = !showInfo;
+    let displayState = showInfo ? 'block' : 'none';
+    document.getElementById('info-panel').style.display = displayState;
+    document.getElementById('controls-panel').style.display = displayState;
+  }
+
+  // Nappal/Éjszaka mód váltása
+  function toggleDayNight() {
+    isDay = !isDay;
+    if (isDay) { // Nappali mód
+      renderer.setClearColor(0x87CEEB);
+      ambientLight.intensity = 0.6;
+      sunLight.intensity = 1.5;
+      spotLight.intensity = 0;
+      pointLight.intensity = 0;
+    } else { // Éjszakai mód
+      renderer.setClearColor(0x000022);
+      ambientLight.intensity = 0.2;
+      sunLight.intensity = 0.5;
+      spotLight.intensity = 4;
+      pointLight.intensity = 100;
+    }
+  }
+
+  // Lámpák (spot és pontfény) ki/be kapcsolása
+  function toggleLamp() {
+    lightsOn = !lightsOn;
+    let intensity = lightsOn ? 3000 : 0;
+    if(!isDay) { // Csak éjszakai módban érvényes
+      spotLight.intensity = intensity;
+      pointLight.intensity = intensity;
+    }
+  }
+
+  // Ablakméret változás kezelése
+  function handleWindowResize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    renderer.setSize(width, height);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  }
+
+  // Animáció
+  function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+
+    t += 0.01;
+
+    // Lombok méretének automatikus változtatása
+    let scale = 1 + 0.1 * Math.sin(t * 2);
+    leaves.forEach(leaf => {
+      leaf.scale.set(scale, scale, scale);
+    });
+
+    // Fák forgatása
+    treeGroups.forEach(tree => {
+      tree.rotation.y += 0.005;
+    });
+
+    // Szivárvány effekt
+    rainbowMaterials.forEach(mat => {
+      mat.color.setHSL((t * 0.5) % 1.0, 0.6, 0.6);
+    })
+
+    // Unikornis lebegés
+    if (unicorns.length > 0) {
+      unicorns.forEach((unicorn, index) => {
+        // Az első unikornis nem lebeg (az irányított)
+        if (index === 0) {
+          unicorn.position.y = -0.33;
+          return;
+        }
+
+        // A többi unikornis lebeg
+        unicorn.position.y = 0.5 + Math.sin(t * 5 + index * 10) * 0.5;
+      });
+    }
+
+
+    renderer.render(scene, camera);
+  }
+
+</script>
